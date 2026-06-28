@@ -1,102 +1,124 @@
 import copy
+import math
 
 import networkx as nx
+from flet_core.icons import TRENDING_UP
 
 from database.DAO import DAO
 
 
 class Model:
     def __init__(self):
+        self._genres = []
+        self._idMapG = {}
         self._graph = nx.DiGraph()
-        self._idMapA = {}
 
-    def handlePath(self, start_id):
+    def getAllYears(self):
+        years = DAO.getAllYears()
+        return years
 
-        start = self._idMapA[int(start_id)]
+    def getScore(self, n1, n2):
+        return self._graph[n1][n2]['weight']
 
-        self._bestPath = []
+    def handlePath(self, start_id, L):
+
+        start = self._idMapG[start_id]
         parziale = [start]
 
-        self._ricorsione(parziale, 0)
+        self._bestPath =  []
+        self._bestValue = 0
 
-        return self._bestPath
+        self._ricorsione(parziale, L, math.inf, 0)
 
-    def _ricorsione(self, parziale, currentValue):
-        print(parziale ,  currentValue)
-
-        if len(parziale) > len(self._bestPath):
-            self._bestPath = copy.deepcopy(parziale)
-
-        for n in self._graph.successors(parziale[-1]):
-            if n not in parziale:
-                newValue = self._graph[parziale[-1]][n]['weight']
-
-                if newValue > currentValue:
-
-                    parziale.append(n)
-                    self._ricorsione(parziale, newValue)
-                    parziale.pop()
+        return self._bestPath, self._bestValue
 
 
-    def getMostInfluent(self):
+    def _ricorsione(self, parziale, L, currentValue, totValue):
 
-        mostInfluenti = []
+        if len(parziale) <= L+1:
+
+            if len(parziale) > len(self._bestPath):
+                if totValue > self._bestValue:
+                    self._bestValue = totValue
+                    self._bestPath = copy.deepcopy(parziale)
+
+            for succ in self._graph.successors(parziale[-1]):
+                if succ not in parziale:
+
+                    newValue = self._graph[parziale[-1]][succ]['weight']
+                    if newValue < currentValue:
+                        if succ.Quantity > parziale[-1].Quantity:
+
+                            parziale.append(succ)
+                            self._ricorsione(parziale, L, newValue, totValue+newValue)
+                            parziale.pop()
+
+
+    def getMaxInfluence(self):
+        influenze = []
 
         for node in self._graph.nodes:
-            pesoE = 0
-            pesoU = 0
-
-            for u, v, data in self._graph.in_edges(node, data=True):
-                pesoE += data['weight']
+            weightExt = 0
             for u, v, data in self._graph.out_edges(node, data=True):
-                pesoU += data['weight']
+                weightExt += data['weight']
+            weightInt = 0
+            for u, v, data in self._graph.in_edges(node, data=True):
+                weightInt += data['weight']
 
-            influenza = pesoU-pesoE
-            mostInfluenti.append((node, influenza))
-        mostInfluenti.sort(key=lambda x: x[1], reverse=True)
-        mostInfluent = mostInfluenti[0]
+            influenza = weightExt - weightInt
+            influenze.append((node, influenza))
 
-        return mostInfluent
+        influenze.sort(key=lambda x: x[1], reverse=True)
+        return influenze
 
-    def bestEdges(self):
+
+    def getHeavyEdges(self):
 
         edges = list(self._graph.edges(data=True))
         edges.sort(key=lambda x: x[2]['weight'], reverse=True)
-        bestFive = edges[:5]
-        return bestFive
 
-
-
-    def getAllGenres(self):
-        genres = DAO.getAllGenre()
-        return genres
-
-    def buildGraph(self, genreId):
-        self._graph.clear()
-
-        artists = DAO.getArtists(genreId)
-        for artist in artists:
-            self._idMapA[artist.ArtistId] = artist
-        self._graph.add_nodes_from(artists)
-
-        connections =  DAO.getConnections(genreId)
-        for connection in connections:
-            a1 = self._idMapA[connection[0]]
-            pop1 = int(connection[1])
-            a2 = self._idMapA[connection[2]]
-            pop2 = int(connection[3])
-
-            if a1 in self._graph.nodes and a2 in self._graph.nodes:
-                if pop1 > pop2:
-                    self._graph.add_edge(a1, a2, weight= pop1+pop2)
-                elif pop2 > pop1:
-                    self._graph.add_edge(a2, a1, weight= pop2+pop1)
-                else:
-                    self._graph.add_edge(a1, a2, weight= pop1+pop2)
-                    self._graph.add_edge(a2, a1, weight=pop2 + pop1)
+        return edges[:5]
 
     def getGraphDetails(self):
-        nodes = self._graph.nodes()
-        edges = self._graph.edges()
+        nodes = self._graph.nodes
+        edges = self._graph.edges
+
         return nodes, edges
+
+    def buildGraph(self, year, S):
+        self._genres.clear()
+
+        self._genres = DAO.getAllGenres(year, S)
+        for genre in self._genres:
+            self._idMapG[genre.GenreId] = genre
+
+        self._graph.add_nodes_from(self._genres)
+
+        for genre in self._genres:
+            invoices = DAO.getAllInvoices(year, genre.GenreId)
+            genre.Invoices.extend(invoices)
+
+        nodes = list(self._graph.nodes)
+        for i in range(len(nodes)):
+            n1 = nodes[i]
+            q1 = n1.Quantity
+
+            for j in  range(i+1, len(nodes)):
+                n2 = nodes[j]
+                q2 = n2.Quantity
+
+                commonInvoices = set(n1.Invoices) & set(n2.Invoices)
+
+                if len(commonInvoices) >= 1:
+
+                    if q1 < q2:
+                        self._graph.add_edge(n1, n2, weight = len(commonInvoices))
+                    elif q1 > q2:
+                        self._graph.add_edge(n2, n1, weight = len(commonInvoices))
+                    else:
+                        self._graph.add_edge(n1, n2, weight=len(commonInvoices))
+                        self._graph.add_edge(n2, n1, weight=len(commonInvoices))
+
+
+
 
